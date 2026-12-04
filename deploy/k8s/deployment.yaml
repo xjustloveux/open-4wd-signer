@@ -70,6 +70,14 @@ spec:
               value: '9475'
             - name: SIGNER_LOG_LEVEL
               value: info
+            # OPTIONAL_BEGIN INITIAL_CHECKPOINT_BUNDLE
+            # 選用區段（鏈重生後的新鏈）：SIGNER_INITIAL_CHECKPOINT_BUNDLE_ENABLED 為 true 時由 render.mjs 輸出，
+            # 為 false、空字串或沒有設定時整段不輸出，其他值渲染失敗。工具在部署值帶 initialCheckpointProof 時需要這項設定，部署值沒有時設定了會以
+            # 退出碼 3 結束。run 每次啟動都讀入並驗證整份 bundle，期間行程的記憶體用量是檔案大小的數倍；
+            # 部署前以 bundle 檔的實際大小估算，超過 resources.limits.memory 時調高它（見 README「鏈重生後的新鏈」）。
+            - name: SIGNER_INITIAL_CHECKPOINT_BUNDLE_FILE
+              value: /bundle/initial-checkpoint-bundle.json
+            # OPTIONAL_END INITIAL_CHECKPOINT_BUNDLE
           # 不設 SIGNER_LISTEN：工具預設只外連、不監聽、不當中繼，因此沒有 containerPort 也沒有 Service。
           livenessProbe:
             exec:
@@ -95,6 +103,11 @@ spec:
             - name: governance-key
               mountPath: /key/governance.key
               readOnly: true
+            # OPTIONAL_BEGIN INITIAL_CHECKPOINT_BUNDLE
+            - name: initial-checkpoint-bundle
+              mountPath: /bundle/initial-checkpoint-bundle.json
+              readOnly: true
+            # OPTIONAL_END INITIAL_CHECKPOINT_BUNDLE
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -106,6 +119,14 @@ spec:
           hostPath:
             path: /etc/open4wd-signer/governance.key
             type: File
+        # OPTIONAL_BEGIN INITIAL_CHECKPOINT_BUNDLE
+        # 來源檢查點證明的 bundle 檔由操作者放到同一個節點；內容是公開資料、不含秘密。hostPath 不套用 fsGroup，
+        # 檔案權限要讓 uid 10001 讀得到（例如 0444）。
+        - name: initial-checkpoint-bundle
+          hostPath:
+            path: /etc/open4wd-signer/initial-checkpoint-bundle.json
+            type: File
+        # OPTIONAL_END INITIAL_CHECKPOINT_BUNDLE
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

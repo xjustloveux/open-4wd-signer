@@ -83,23 +83,28 @@ build-info.json 中同一 profile 的值相同。
 （例如加上 `pod-security.kubernetes.io/enforce: privileged`），並以其他手段（准入政策、稽核）限制此
 namespace 只能有這一個工作負載。
 
+這項例外涵蓋兩個唯讀的 hostPath 檔案：治理金鑰，以及鏈重生後新鏈的來源檢查點證明 bundle（公開資料、不含秘密；只有
+`SIGNER_INITIAL_CHECKPOINT_BUNDLE_ENABLED` 為 `true` 時掛入，見下方「鏈重生後的新鏈」）。兩者都以 `type: File` 掛入單一檔案，
+容器內唯讀。
+
 ### 部署 workflow
 
 `.github/workflows/deploy.yml` 只手動觸發，且只在 repository 變數 `SIGNER_DEPLOY_ENABLED` 為 `true`、在預設
 分支時執行。設定：
 
-| 種類        | 名稱                    | 說明                                                   |
-| ----------- | ----------------------- | ------------------------------------------------------ |
-| 變數        | `SIGNER_DEPLOY_ENABLED` | `true` 才執行                                          |
-| 變數        | `SIGNER_IMAGE`          | 映像 digest 參照                                       |
-| 變數        | `SIGNER_NODE_NAME`      | 放金鑰檔的節點（`kubernetes.io/hostname`）             |
-| 變數        | `SIGNER_PROFILE`        | `private-playtest` 或 `public`                         |
-| 變數        | `SIGNER_BOOTSTRAP`      | 逗號分隔的 bootstrap multiaddr，每個含 `/p2p/<PeerId>` |
-| secret      | `KUBE_CONFIG`           | 叢集連線設定                                           |
-| environment | `production`            | 可在 GitHub 設定審核者                                 |
+| 種類        | 名稱                                       | 說明                                                                                                                                                                                                          |
+| ----------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 變數        | `SIGNER_DEPLOY_ENABLED`                    | `true` 才執行                                                                                                                                                                                                 |
+| 變數        | `SIGNER_IMAGE`                             | 映像 digest 參照                                                                                                                                                                                              |
+| 變數        | `SIGNER_NODE_NAME`                         | 放金鑰檔的節點（`kubernetes.io/hostname`）                                                                                                                                                                    |
+| 變數        | `SIGNER_PROFILE`                           | `private-playtest` 或 `public`                                                                                                                                                                                |
+| 變數        | `SIGNER_BOOTSTRAP`                         | 逗號分隔的 bootstrap multiaddr，每個含 `/p2p/<PeerId>`                                                                                                                                                        |
+| 變數        | `SIGNER_INITIAL_CHECKPOINT_BUNDLE_ENABLED` | 選填；只接受 `true` 或 `false`（前後空白不計），沒有設定或空字串視同 `false`，其他值渲染失敗。`true` 時渲染來源檢查點證明 bundle 的唯讀掛載與 `SIGNER_INITIAL_CHECKPOINT_BUNDLE_FILE`（見「鏈重生後的新鏈」） |
+| secret      | `KUBE_CONFIG`                              | 叢集連線設定                                                                                                                                                                                                  |
+| environment | `production`                               | 可在 GitHub 設定審核者                                                                                                                                                                                        |
 
 流程：`node --test 'scripts/*.test.mjs'`（manifest 不變式）→ `scripts/render.mjs` 在 checkout 外渲染
-→ `kubectl apply -k` → 等 rollout。
+→ `kubectl apply -k` → 等 rollout。workflow 不搬運金鑰檔與 bundle 檔，兩者都由操作者放到節點。
 
 本機驗證：`npm test`（或 `node --test 'scripts/*.test.mjs'`），只用 node 內建模組，沒有任何依賴。
 
@@ -109,11 +114,17 @@ namespace 只能有這一個工作負載。
 
 ## 管理指令
 
-`clear-halt`、`release-lock`、`config-export`、`config-update` 與常駐的 `run` 共用資料目錄與
+`clear-halt`、`release-lock`、`config-export`、`config-update`、`resync` 與常駐的 `run` 共用資料目錄與
 `instance.lock`。**執行前必須先停常駐實例**（k8s：`kubectl -n open4wd-signer scale
 deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd：`systemctl stop`），否則回退出碼 5。
-`check` 不取實例鎖、不修改資料目錄，常駐實例運作中也可以執行。k8s 用 `admin-job.yaml` 範本，因為 Job 不是 TTY，需要確認字串的指令先以 `--dry-run` 取得確認字串，再以
+`check` 不取實例鎖、不修改資料目錄，常駐實例運作中也可以執行。k8s 用 `admin-job.yaml` 範本。Job 不是 TTY：`release-lock`、`config-update` 先以 `--dry-run` 取得確認字串；
+`clear-halt`、`resync` 先不帶 `--confirm` 執行一次（需要確認時退出碼 5、不動資料，記錄印出確認字串）；再以
 `--confirm '<確認字串>'` 重跑。
+
+`admin-job.yaml` 含 `REPLACE_` 欄位與選用區段的標記，要經過渲染才能使用：以
+`npm run render -- --out <checkout 外的絕對路徑>` 渲染（環境變數與部署 workflow 相同：`SIGNER_IMAGE`、`SIGNER_NODE_NAME`、
+`SIGNER_PROFILE`、`SIGNER_BOOTSTRAP`，選填 `SIGNER_INITIAL_CHECKPOINT_BUNDLE_ENABLED`；npm 以 repo 根目錄解析相對路徑），
+再調整渲染結果 `admin-job.yaml` 的 args，`kubectl create -f`。
 
 退出碼：0 成功、2 用法錯誤、3 設定錯誤、4 執行錯誤、5 前置條件不符。
 
@@ -141,6 +152,79 @@ deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd�
 已無從得知，要從記錄的 `halted` 事件查出，解除時確認字串為 `clear-halt corrupt`）。`halt.json` 存在但無法讀取（權限不足、
 不是一般檔案）時原因回報為 `halt-record-unreadable`：先修正檔案權限或型別，`clear-halt` 在這種情況下不刪除該檔並回
 退出碼 4。確認原因並處理後，停掉常駐實例再以 `clear-halt` 逐字確認解除。
+
+## 鏈重生後的新鏈
+
+鏈重生後的新鏈，部署值帶 `initialCheckpointProof`（來源檢查點證明）。工具在這樣的部署值下需要同一份證明的 bundle 檔，以
+`SIGNER_INITIAL_CHECKPOINT_BUNDLE_FILE` 指定路徑：
+
+- `run`、`check`、`release-lock`、`config-export`、`config-update` 每次執行都讀入並驗證整份 bundle；`peer-id`、`keygen`、
+  `status`、`clear-halt`、`resync` 不讀，帶著這個變數執行也不受影響。
+- 會讀 bundle 的這幾個指令核對設定與部署值的對應：部署值帶 `initialCheckpointProof` 而沒有設定時記錄 `initial-checkpoint-bundle-required`；部署值沒有
+  `initialCheckpointProof` 而設定了時記錄 `initial-checkpoint-bundle-unexpected`。bundle 讀不到、驗不過，或描述的 commitment
+  與部署值 `initialCheckpointProof` 的 commitment 不同時記錄 `initial-checkpoint-bundle-invalid`，另帶 `reason`（檔案讀不到時
+  還有系統代碼 `code`，例如 `ENOENT`、`EACCES`）。三種情形都以退出碼 3 結束。
+- bundle 檔整份讀入後解析，檔案大小以執行環境單一字串的長度為上限（Node 24 為 536,870,888 位元組）；區塊以 base64 存放，
+  區塊位元組合計超過約 384 MiB 的 bundle 讀不進來。超過上限時不讀入，`reason` 為 `file-too-large`。
+- bundle 是公開資料、不含秘密。檔案由操作者自行放置並以唯讀方式提供；本 repo 的 manifest 與 deploy workflow 不搬運它。
+
+### bundle 檔與設定
+
+Kubernetes：
+
+- 把 bundle 檔放到金鑰所在的節點：`/etc/open4wd-signer/initial-checkpoint-bundle.json`。hostPath 不套用 `fsGroup`，檔案
+  權限要讓 uid 10001 讀得到（例如 0444）。
+- repository 變數 `SIGNER_INITIAL_CHECKPOINT_BUNDLE_ENABLED` 設為 `true`。`scripts/render.mjs` 會在 `deployment.yaml` 與
+  `admin-job.yaml` 輸出同一組設定：節點上的檔案以 hostPath（`type: File`）唯讀掛到容器內
+  `/bundle/initial-checkpoint-bundle.json`，並把 `SIGNER_INITIAL_CHECKPOINT_BUNDLE_FILE` 設為這個路徑。變數為 `false`、
+  空字串或沒有設定時，這一組設定不輸出；`true`、`false` 以外的值渲染失敗。
+- 檔案要在部署前放好：hostPath 的 `type: File` 要求節點上已有這個檔案，沒有時 pod 無法啟動。
+- 部署值沒有 `initialCheckpointProof` 的鏈不要設這個變數。
+
+manifest 內這一組設定寫在成對的註解行 `# OPTIONAL_BEGIN INITIAL_CHECKPOINT_BUNDLE` 與
+`# OPTIONAL_END INITIAL_CHECKPOINT_BUNDLE` 之間，由 `render.mjs` 依變數整段輸出或整段不輸出，標記行本身不輸出。手動使用
+`admin-job.yaml` 時以同一組環境變數在本機渲染（`npm run render -- --out <checkout 外的絕對路徑>`），再調整 args。
+
+systemd：見 `deploy/systemd/README.md`「鏈重生後的新鏈」。
+
+### 記憶體
+
+讀入與驗證 bundle 期間，行程的記憶體用量是檔案大小的數倍（43 到 128 MiB 的檔案實測約 2.8 倍；更大的檔案沒有量過），
+`run` 每次啟動都會經過這一段。`deployment.yaml` 的容器記憶體上限是 1Gi。部署前以 bundle 檔的實際大小估算，超過容器上限時在
+自己的 repo 調高 `deployment.yaml` 的 `resources.limits.memory`，並以 `check` 在同樣的上限下實際跑過一次。`admin-job.yaml`
+沒有設定記憶體上限；要在同樣的上限下跑 `check`，在渲染結果的容器加上與 `deployment.yaml` 相同的 `resources.limits.memory`。
+
+### 部署步驟
+
+1. 映像：由主 repo 以新鏈的部署值建置（新鏈的 `ledgerAddress`、`governanceSigners`、`networkLabel`、加 1 的
+   `chainGeneration` 與 `initialCheckpointProof`；`genesisTimestamp` 填 rebirth receipt 的值，只作紀錄），`SIGNER_IMAGE`
+   指向這個映像的 digest，並核對 `build-info.json` 的 `deploymentValuesSha256`。
+2. bundle：依上一節放置檔案並完成設定。bundle 必須與部署值是同一份證明。
+3. 使用全新的資料目錄，來源鏈的資料目錄保留。Kubernetes 先停常駐實例（scale 到 0 並等 pod 結束）；來源鏈的資料卷如何保留依
+   叢集的儲存而定（例如先把 PV 的回收政策設為 Retain，再刪除 PVC），新鏈啟動前 `open4wd-signer-data` 必須對應到空的卷。
+   PV 設為 Retain 後刪除 PVC，PV 進入 Released、資料保留；新的同名 PVC 會配到新的卷。
+4. 先 `check`：它驗完整份 bundle 與部署值的對應，不寫入資料目錄。Kubernetes 以渲染出的 `admin-job.yaml` 執行（預設 args 即
+   `check --storage-self-test`）；Job 需要 namespace 與資料卷，尚未建立時先套用渲染出的 `namespace.yaml` 與 `pvc.yaml`
+   （`kubectl apply -f <目錄>/namespace.yaml`、`kubectl -n open4wd-signer apply -f <目錄>/pvc.yaml`）。
+5. 新鏈的第一個簽署工具：新鏈上還沒有節點回答檢查點查詢時，一般的 `run` 找不到來源，以退出碼 4 結束。第一次啟動要在 `run`
+   後加上一次性參數 `--allow-genesis-start`，找不到來源時以證明的切點狀態開庫。這個參數沒有環境變數，也不是部署變數；
+   Kubernetes 在 workflow 套用 manifest 之後改容器的 args。workflow 套用的是一般的 `run`，它會成功結束（rollout 只等 pod
+   啟動）；改 args 之前，容器每次啟動約一分鐘後以退出碼 4 結束並被重啟，屬預期：
+
+   ```sh
+   kubectl -n open4wd-signer patch deployment/open4wd-governance-signer --type=json \
+     -p '[{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["run","--allow-genesis-start"]}]'
+   ```
+
+   確認記錄有 `genesis-start` 警告、`/status` 的 `ledgerStart` 為 `{kind: 'genesis', unconfirmed: true}` 之後，隨即把 args
+   改回 `["run"]`（同一個指令把 `value` 換成 `["run"]`，或重跑 deploy workflow：重跑會把 args 套回 `["run"]`），pod 會以
+   一般的 `run` 重啟。參數留著時，
+   下一次啟動因本機帳本已有起點而以退出碼 3 結束（記錄 `allow-genesis-start-already-initialized`）。
+
+6. 其餘簽署工具，以及之後的重啟、`resync`、資料目錄遺失後的恢復，都以一般的 `run` 由對等節點同步；bundle 的設定保持不變。
+
+工具每次啟動都重新驗 bundle 並把其中的區塊寫入本機內容儲存，與它連線的節點可以向它取得證明區塊；工具預設不監聽，連線由它向
+bootstrap 節點發起。
 
 ## 單一實例與接手
 
