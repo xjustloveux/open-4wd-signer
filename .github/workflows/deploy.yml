@@ -38,6 +38,9 @@ jobs:
           SIGNER_NODE_NAME: ${{ vars.SIGNER_NODE_NAME }}
           SIGNER_PROFILE: ${{ vars.SIGNER_PROFILE }}
           SIGNER_BOOTSTRAP: ${{ vars.SIGNER_BOOTSTRAP }}
+          # 選填：'true' 時渲染來源檢查點證明 bundle 的唯讀掛載與設定（鏈重生後的新鏈）。
+          # bundle 檔由操作者放到節點，本流程不搬運。
+          SIGNER_INITIAL_CHECKPOINT_BUNDLE_ENABLED: ${{ vars.SIGNER_INITIAL_CHECKPOINT_BUNDLE_ENABLED }}
         run: node scripts/render.mjs --out "$RUNNER_TEMP/open4wd-signer-k8s"
 
       - name: Apply

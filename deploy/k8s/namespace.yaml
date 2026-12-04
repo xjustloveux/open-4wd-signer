@@ -2,6 +2,9 @@
 # 都不允許 hostPath，因此這裡不設 enforce（沿用叢集預設），只以 restricted 發出 warn 與 audit，
 # 讓 hostPath 以外的偏離（root、特權提升、能力）仍會被看見。叢集預設 enforce baseline／restricted 時，
 # 此 namespace 必須由叢集管理者明確放寬，否則 pod 會被拒（見 README「Pod Security」）。
+# OPTIONAL_BEGIN INITIAL_CHECKPOINT_BUNDLE
+# 鏈重生後的新鏈另以唯讀 hostPath 掛入來源檢查點證明的 bundle 檔（公開資料、不含秘密），與金鑰檔同屬這項例外。
+# OPTIONAL_END INITIAL_CHECKPOINT_BUNDLE
 apiVersion: v1
 kind: Namespace
 metadata:
