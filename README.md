@@ -114,8 +114,8 @@ namespace 只能有這一個工作負載。
 
 ## 管理指令
 
-`clear-halt`、`release-lock`、`config-export`、`config-update`、`resync` 與常駐的 `run` 共用資料目錄與
-`instance.lock`。**執行前必須先停常駐實例**（k8s：`kubectl -n open4wd-signer scale
+`clear-halt`、`release-lock`、`config-export`、`config-update`、`resync`、四個鏈重生離線簽署指令與常駐的 `run`
+共用資料目錄與 `instance.lock`。**執行前必須先停常駐實例**（k8s：`kubectl -n open4wd-signer scale
 deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd：`systemctl stop`），否則回退出碼 5。
 `check` 不取實例鎖、不修改資料目錄，常駐實例運作中也可以執行。k8s 用 `admin-job.yaml` 範本。Job 不是 TTY：`release-lock`、`config-update` 先以 `--dry-run` 取得確認字串；
 `clear-halt`、`resync` 先不帶 `--confirm` 執行一次（需要確認時退出碼 5、不動資料，記錄印出確認字串）；再以
@@ -144,6 +144,20 @@ deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd�
 這兩個指令寫入的票或設定更新，靠 `run` 連線時的 heads 交換傳出；完成後要把常駐實例啟動回來（k8s：scale 回
 1）。若仍未送達，主迴圈會在自己有票的本體逾時未定稿時自動重送 heads。
 
+### 鏈重生的離線簽署
+
+鏈重生的退出聲明、名單變更的背書與接受、公告的簽章，由各簽署者以自己的金鑰離線簽署：
+
+| 指令                                                                              | 輸入                          |
+| --------------------------------------------------------------------------------- | ----------------------------- |
+| `rebirth-withdraw --request <檔>`                                                 | 退出聲明的待簽檔              |
+| `rebirth-endorse --request <檔>`                                                  | 名單變更的待簽檔              |
+| `rebirth-accept --request <檔>`                                                   | 名單變更的待簽檔              |
+| `rebirth-announce-sign --announcement <檔> --bundle <檔> --role <source\|target>` | 公告與來源檢查點證明的 bundle |
+
+四個指令都不連線，輸出一份簽章檔（`--out <檔>` 指定路徑）。先以 `--dry-run` 讀摘要並取得確認字串，核對摘要後以
+`--confirm <確認字串>` 簽署。退出聲明的摘要分成「簽署內容」與「參考資訊，不在簽署內容內」兩區。
+
 ### halt
 
 偵測到重複簽署、foreign-instance、conflict、投票鎖儲存不可用、未知規則版本（`rule-epoch-unknown`，代表需要
@@ -159,7 +173,7 @@ deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd�
 `SIGNER_INITIAL_CHECKPOINT_BUNDLE_FILE` 指定路徑：
 
 - `run`、`check`、`release-lock`、`config-export`、`config-update` 每次執行都讀入並驗證整份 bundle；`peer-id`、`keygen`、
-  `status`、`clear-halt`、`resync` 不讀，帶著這個變數執行也不受影響。
+  `status`、`clear-halt`、`resync` 與四個鏈重生離線簽署指令不讀，帶著這個變數執行也不受影響。
 - 會讀 bundle 的這幾個指令核對設定與部署值的對應：部署值帶 `initialCheckpointProof` 而沒有設定時記錄 `initial-checkpoint-bundle-required`；部署值沒有
   `initialCheckpointProof` 而設定了時記錄 `initial-checkpoint-bundle-unexpected`。bundle 讀不到、驗不過，或描述的 commitment
   與部署值 `initialCheckpointProof` 的 commitment 不同時記錄 `initial-checkpoint-bundle-invalid`，另帶 `reason`（檔案讀不到時
