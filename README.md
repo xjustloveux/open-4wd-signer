@@ -26,10 +26,10 @@ build-info.json 中同一 profile 的值相同。
 
 ## 正式部署前置
 
-- **001488（正式部署的前置）**：pinning 節點 vendored 的帳本必須先更新到接受檢查點控制事件的版本，否則會拒收
+- **pinning 節點的帳本版本**：pinning 節點 vendored 的帳本必須先更新到接受檢查點控制事件的版本，否則會拒收
   簽署工具寫出的治理事件。完成前只能做本機與開發驗證，不要部署到 private-playtest 或 public。
-- **001539（擴編的前置）**：`config-update` 目前只支援簽署者恰為一位。從 N=1 擴編到多位之後，任何治理
-  設定調整都需要多人收簽，在 001539 實作前無法進行。擴編前先確認這個限制可以接受。
+- **擴編簽署者**：`config-update` 只支援簽署者恰為一位。從 N=1 擴編到多位之後，任何治理設定調整都需要
+  多人收簽，本工具不提供。擴編前先確認這個限制可以接受。
 - 部署值的 `governanceSigners` 必須是正式金鑰的 PeerId。主 repo 公開的開發金鑰
   （`tools/governance-signer/dev/development-governance.key`）**絕不可用於 private-playtest 或 public**；
   部署值檢查與工具都會以 `governance-signer-development-key` 拒絕。
@@ -128,15 +128,15 @@ deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd�
 
 退出碼：0 成功、2 用法錯誤、3 設定錯誤、4 執行錯誤、5 前置條件不符。
 
-### release-lock 的殘餘風險（001545、001546）
+### release-lock 的執行前確認
 
 `release-lock` 只在卡死滿 24 小時、本節點恰綁一個本體且這一錨尚未釋放過時可用。它本質上是受控的重複簽署，
 每一錨每人只能釋放一次，執行前依下列程序人工確認：
 
-- **001545（已知營運殘餘風險）**：帳本只看得到已公開的票。執行前逐一聯絡其他簽署者，確認各自只投過一個
+- **確認沒有已達 quorum 的本體**：帳本只看得到已公開的票。執行前逐一聯絡其他簽署者，確認各自只投過一個
   本體、沒有任何本體已達 quorum（包括尚未公開的票）；無法確認時不要釋放。非 TTY 執行時另須帶
   `--acknowledge-hidden-quorum-risk`，表示已完成這項確認。
-- **001546（修補前的操作限制）**：改投前確認投票對象有誠實簽署者的第一票支撐；只有在這項確認成立時才
+- **確認投票對象的第一票**：改投前確認投票對象有誠實簽署者的第一票支撐；只有在這項確認成立時才
   釋放。
 
 ### release-lock、config-update 之後必須重新啟動 run
@@ -258,7 +258,7 @@ bootstrap 節點發起。
 
 - 同步閘：過閘條件是 ledger topic 訂閱者數達到 `SIGNER_MIN_SYNC_PEERS` 且之後靜默 `SIGNER_SYNC_QUIET_MS`
   （正式預設 120000 ms），沒有逾時放行；與對等節點比對最新檢查點尚未實作。
-- 內容區塊沒有 GC，資料卷會隨帳本成長（主 repo issue 001548）。
+- 內容區塊沒有 GC，資料卷會隨帳本成長。
 
 ## 授權
 

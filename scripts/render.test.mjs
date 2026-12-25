@@ -247,7 +247,7 @@ describe('選用區段：來源檢查點證明 bundle', () => {
     'kustomization.yaml': 'be21804595fd6fcf58ef4844d8482f80e0b7e398de828935762e0c60bf5eb35c',
     'namespace.yaml': 'dac9a54c7a6e5cb37ec37551842b10996d15f121e65b529cb2b4d328e91dc805',
     'networkpolicy.yaml': '4629132d6e189752ad0727830081ec79574f65261a8e6e5170254c792e832a83',
-    'pvc.yaml': 'ff478e9ea56c5042bcb0edc239ebb7dba741ddee95274841e5e35fba09bc6f2c',
+    'pvc.yaml': '4e85bf87e8b8d253197ca1af3d2bf6194808ad163c861f779b10dda0bc70c227',
   });
   const digests = (rendered) =>
     Object.fromEntries(
