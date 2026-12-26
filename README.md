@@ -26,10 +26,10 @@ build-info.json 中同一 profile 的值相同。
 
 ## 正式部署前置
 
-- **001488（正式部署的前置）**：pinning 節點 vendored 的帳本必須先更新到接受檢查點控制事件的版本，否則會拒收
+- **pinning 節點的帳本版本**：pinning 節點 vendored 的帳本必須先更新到接受檢查點控制事件的版本，否則會拒收
   簽署工具寫出的治理事件。完成前只能做本機與開發驗證，不要部署到 private-playtest 或 public。
-- **001539（擴編的前置）**：`config-update` 目前只支援簽署者恰為一位。從 N=1 擴編到多位之後，任何治理
-  設定調整都需要多人收簽，在 001539 實作前無法進行。擴編前先確認這個限制可以接受。
+- **擴編簽署者**：`config-update` 只支援簽署者恰為一位。從 N=1 擴編到多位之後，任何治理設定調整都需要
+  多人收簽，本工具不提供。擴編前先確認這個限制可以接受。
 - 部署值的 `governanceSigners` 必須是正式金鑰的 PeerId。主 repo 公開的開發金鑰
   （`tools/governance-signer/dev/development-governance.key`）**絕不可用於 private-playtest 或 public**；
   部署值檢查與工具都會以 `governance-signer-development-key` 拒絕。
@@ -114,8 +114,8 @@ namespace 只能有這一個工作負載。
 
 ## 管理指令
 
-`clear-halt`、`release-lock`、`config-export`、`config-update`、`resync` 與常駐的 `run` 共用資料目錄與
-`instance.lock`。**執行前必須先停常駐實例**（k8s：`kubectl -n open4wd-signer scale
+`clear-halt`、`release-lock`、`config-export`、`config-update`、`resync`、四個鏈重生離線簽署指令與常駐的 `run`
+共用資料目錄與 `instance.lock`。**執行前必須先停常駐實例**（k8s：`kubectl -n open4wd-signer scale
 deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd：`systemctl stop`），否則回退出碼 5。
 `check` 不取實例鎖、不修改資料目錄，常駐實例運作中也可以執行。k8s 用 `admin-job.yaml` 範本。Job 不是 TTY：`release-lock`、`config-update` 先以 `--dry-run` 取得確認字串；
 `clear-halt`、`resync` 先不帶 `--confirm` 執行一次（需要確認時退出碼 5、不動資料，記錄印出確認字串）；再以
@@ -128,21 +128,35 @@ deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd�
 
 退出碼：0 成功、2 用法錯誤、3 設定錯誤、4 執行錯誤、5 前置條件不符。
 
-### release-lock 的殘餘風險（001545、001546）
+### release-lock 的執行前確認
 
 `release-lock` 只在卡死滿 24 小時、本節點恰綁一個本體且這一錨尚未釋放過時可用。它本質上是受控的重複簽署，
 每一錨每人只能釋放一次，執行前依下列程序人工確認：
 
-- **001545（已知營運殘餘風險）**：帳本只看得到已公開的票。執行前逐一聯絡其他簽署者，確認各自只投過一個
+- **確認沒有已達 quorum 的本體**：帳本只看得到已公開的票。執行前逐一聯絡其他簽署者，確認各自只投過一個
   本體、沒有任何本體已達 quorum（包括尚未公開的票）；無法確認時不要釋放。非 TTY 執行時另須帶
   `--acknowledge-hidden-quorum-risk`，表示已完成這項確認。
-- **001546（修補前的操作限制）**：改投前確認投票對象有誠實簽署者的第一票支撐；只有在這項確認成立時才
+- **確認投票對象的第一票**：改投前確認投票對象有誠實簽署者的第一票支撐；只有在這項確認成立時才
   釋放。
 
 ### release-lock、config-update 之後必須重新啟動 run
 
 這兩個指令寫入的票或設定更新，靠 `run` 連線時的 heads 交換傳出；完成後要把常駐實例啟動回來（k8s：scale 回
 1）。若仍未送達，主迴圈會在自己有票的本體逾時未定稿時自動重送 heads。
+
+### 鏈重生的離線簽署
+
+鏈重生的退出聲明、名單變更的背書與接受、公告的簽章，由各簽署者以自己的金鑰離線簽署：
+
+| 指令                                                                              | 輸入                          |
+| --------------------------------------------------------------------------------- | ----------------------------- |
+| `rebirth-withdraw --request <檔>`                                                 | 退出聲明的待簽檔              |
+| `rebirth-endorse --request <檔>`                                                  | 名單變更的待簽檔              |
+| `rebirth-accept --request <檔>`                                                   | 名單變更的待簽檔              |
+| `rebirth-announce-sign --announcement <檔> --bundle <檔> --role <source\|target>` | 公告與來源檢查點證明的 bundle |
+
+四個指令都不連線，輸出一份簽章檔（`--out <檔>` 指定路徑）。先以 `--dry-run` 讀摘要並取得確認字串，核對摘要後以
+`--confirm <確認字串>` 簽署。退出聲明的摘要分成「簽署內容」與「參考資訊，不在簽署內容內」兩區。
 
 ### halt
 
@@ -159,7 +173,7 @@ deployment/open4wd-governance-signer --replicas=0` 並等 pod 結束；systemd�
 `SIGNER_INITIAL_CHECKPOINT_BUNDLE_FILE` 指定路徑：
 
 - `run`、`check`、`release-lock`、`config-export`、`config-update` 每次執行都讀入並驗證整份 bundle；`peer-id`、`keygen`、
-  `status`、`clear-halt`、`resync` 不讀，帶著這個變數執行也不受影響。
+  `status`、`clear-halt`、`resync` 與四個鏈重生離線簽署指令不讀，帶著這個變數執行也不受影響。
 - 會讀 bundle 的這幾個指令核對設定與部署值的對應：部署值帶 `initialCheckpointProof` 而沒有設定時記錄 `initial-checkpoint-bundle-required`；部署值沒有
   `initialCheckpointProof` 而設定了時記錄 `initial-checkpoint-bundle-unexpected`。bundle 讀不到、驗不過，或描述的 commitment
   與部署值 `initialCheckpointProof` 的 commitment 不同時記錄 `initial-checkpoint-bundle-invalid`，另帶 `reason`（檔案讀不到時
@@ -244,7 +258,7 @@ bootstrap 節點發起。
 
 - 同步閘：過閘條件是 ledger topic 訂閱者數達到 `SIGNER_MIN_SYNC_PEERS` 且之後靜默 `SIGNER_SYNC_QUIET_MS`
   （正式預設 120000 ms），沒有逾時放行；與對等節點比對最新檢查點尚未實作。
-- 內容區塊沒有 GC，資料卷會隨帳本成長（主 repo issue 001548）。
+- 內容區塊沒有 GC，資料卷會隨帳本成長。
 
 ## 授權
 
