@@ -22,7 +22,7 @@ const findIssueReferences = (path, source) =>
 describe('issue 編號', () => {
   it('抓到帶 issue 字樣與只寫六位數的編號，放行其他數值', () => {
     // 組字產生編號，讓本檔自身也通過檢查。
-    const id = ['001', '545'].join('');
+    const id = ['012', '345'].join('');
     assert.deepEqual(findIssueReferences('a.md', `甲\n- **${id}（限制）**（issue ${id}）`), [
       `a.md:2: ${id}`,
       `a.md:2: issue ${id}`,
